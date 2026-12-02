@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.1] - 2026-12-03
+
+### Removed
+
+- The heat and cool target range from 1.7.0. Heat-only SQ610 thermostats report `CoolingControl` 1 with a cooling setpoint, so 1.7.0 showed them a range instead of their single target temperature. Automations calling `climate.set_temperature` with `temperature` failed on them, and the `temperature` attribute was empty. Every thermostat has the single target again. The cooling setpoint sensor is unchanged.
+
 ## [1.7.0] - 2026-12-03
 
 ### Added
