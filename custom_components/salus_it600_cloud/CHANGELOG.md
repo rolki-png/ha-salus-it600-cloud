@@ -5,13 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.7.0] - 2026-12-03
 
 ### Added
 
 - C900T and TRV3RF are thermostats. SP600 and devices of type `Smart_Relay` are switches.
 - An ambient temperature sensor (`ambient_temperature`) from `sTempS:MeasuredValue_x100`, and zone alarm (`zone_alarm`) and occupancy (`occupancy`) binary sensors from `sIASZS:ErrorIASZSAlarmed1` and `sOccupS:Occupancy`, on any device whose shadow reports them. The lowest endpoint wins. OS600 reads as a door and MS600 as motion.
-- A heat and cool target range on thermostats that report `CoolingControl` 1 and an integer `CoolingSetpoint_x100`. Setting it publishes both setpoints and a manual hold in one update. Heat-only thermostats keep exactly their current features, even though many report a leftover cooling setpoint, and HVAC modes are unchanged.
+- A heat and cool target range on thermostats that report `CoolingControl` 1 and an integer `CoolingSetpoint_x100`. It replaces the single target temperature on those thermostats. Setting it publishes both setpoints and a manual hold in one update. Heat-only thermostats keep exactly their current features, even though many report a leftover cooling setpoint, and HVAC modes are unchanged.
+- A TLA+ model of the AWS IoT connection lifecycle runs in CI, with a lint that keeps paho callbacks to a hand-off.
+
+### Fixed
+
+- A command sent while the cloud connection drops and comes back waits for the new connection instead of failing with "The client is not currently connected".
+- A connection that drops before any subscription is answered no longer turns push updates off until Home Assistant restarts. Only a subscription AWS IoT actually refuses does.
+- Push updates are decided per subscribing connection, so a stale callback from an old connection cannot settle them.
 
 ## [1.6.1] - 2026-11-20
 
