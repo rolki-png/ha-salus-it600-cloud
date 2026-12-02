@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from homeassistant.components.binary_sensor import (
@@ -13,6 +14,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from . import wire
 from .coordinator import SalusCloudCoordinator, SalusDevice
 from .devices import is_climate_device
 from .entity import SalusEntity, async_add_salus_entities
@@ -20,6 +22,26 @@ from .heating import PROBLEM_METRIC, RUNNING_STATE_METRIC, diagnostics, observe
 
 BINARY_SENSOR_TYPES = ("door_sensor", "window_sensor", "motion_sensor", "binary_sensor")
 TRUE_VALUES = ("on", "true", "1", "open", "active")
+
+
+@dataclass(frozen=True)
+class ShadowFlag:
+    """One flag cell a device can report on any endpoint. slug is part of the unique id."""
+
+    slug: str
+    name: str
+    service_property: str
+    device_class: BinarySensorDeviceClass | None
+
+
+SHADOW_FLAGS = (
+    ShadowFlag("zone_alarm", "Zone alarm", wire.ZONE_ALARM, None),
+    ShadowFlag("occupancy", "Occupancy", wire.OCCUPANCY, BinarySensorDeviceClass.OCCUPANCY),
+)
+SHADOW_MODEL_CLASSES = {
+    "OS600": BinarySensorDeviceClass.DOOR,
+    "MS600": BinarySensorDeviceClass.MOTION,
+}
 
 
 async def async_setup_entry(
@@ -63,6 +85,30 @@ async def async_setup_entry(
         return [SalusThermostatProblem(coordinator, device_id, device)]
 
     async_add_salus_entities(entry, coordinator, async_add_entities, problem_records, problem_entities)
+    for flag in SHADOW_FLAGS:
+        _add_shadow_flag(entry, coordinator, async_add_entities, flag)
+
+
+def _add_shadow_flag(
+    entry: ConfigEntry,
+    coordinator: SalusCloudCoordinator,
+    async_add_entities: AddEntitiesCallback,
+    flag: ShadowFlag,
+) -> None:
+    """Discover one flag on its own seen set, so a cell can show up after the device."""
+
+    def records() -> dict[str, SalusDevice]:
+        data = coordinator.data or {}
+        return {
+            device_id: device
+            for device_id, device in data.items()
+            if wire.find_reported(device.get("_shadow_properties") or {}, flag.service_property) is not None
+        }
+
+    def entities(device_id: str, device: SalusDevice) -> list[SalusShadowFlag]:
+        return [SalusShadowFlag(coordinator, device_id, device, flag)]
+
+    async_add_salus_entities(entry, coordinator, async_add_entities, records, entities)
 
 
 def _is_binary_sensor_device(device: dict[str, Any]) -> bool:
@@ -145,6 +191,37 @@ class SalusThermostatProblem(SalusEntity, BinarySensorEntity):
         if reading is None or not reading.errors.known:
             return {}
         return {"error_codes": list(reading.errors.active)}
+
+
+class SalusShadowFlag(SalusEntity, BinarySensorEntity):
+    """Zone alarm or occupancy flag from the device shadow."""
+
+    def __init__(
+        self,
+        coordinator: SalusCloudCoordinator,
+        device_id: str,
+        device: SalusDevice,
+        flag: ShadowFlag,
+    ) -> None:
+        """Initialize the flag sensor."""
+        super().__init__(coordinator, device_id, device)
+        self._flag = flag
+        self._attr_name = f"{self._attr_name} {flag.name}"
+        self._attr_unique_id = f"{self._attr_unique_id}_{flag.slug}"
+        self._attr_translation_key = flag.slug
+        model = (device.get("model") or "").upper()
+        self._attr_device_class = next(
+            (device_class for prefix, device_class in SHADOW_MODEL_CLASSES.items() if model.startswith(prefix)),
+            _get_device_class(device) or flag.device_class,
+        )
+
+    @property
+    def is_on(self) -> bool | None:
+        """On for the integer 1, off for any other int, None when the cell is absent or not an int."""
+        found = wire.find_reported(self.shadow_properties, self._flag.service_property)
+        if found is None or type(found[1]) is not int:
+            return None
+        return found[1] == 1
 
 
 class SalusCloudBinarySensor(SalusEntity, BinarySensorEntity):

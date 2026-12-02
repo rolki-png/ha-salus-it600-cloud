@@ -2,6 +2,8 @@
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.components.climate import HVACAction
 from homeassistant.const import EntityCategory
@@ -319,3 +321,112 @@ async def test_a_wiring_centre_error_does_not_create_the_problem_sensor() -> Non
     unique_ids = [entity.unique_id for entity in add_entities.call_args.args[0]]
 
     assert _problem_uid() not in unique_ids
+
+
+ZONE = "sIASZS:ErrorIASZSAlarmed1"
+OCCUPANCY = "sOccupS:Occupancy"
+
+
+def _shadow_device(device_id: str, model: str, properties: dict[str, object]) -> dict[str, object]:
+    return {
+        "id": device_id,
+        "name": device_id,
+        "model": model,
+        "_gateway_id": fixtures.GATEWAY_ID,
+        "_shadow_properties": properties,
+        "_fresh": True,
+    }
+
+
+async def _shadow_entities(devices: dict[str, dict[str, object]]) -> list[binary_sensor.SalusShadowFlag]:
+    coordinator, _, _ = await create_coordinator()
+    coordinator.data = {**coordinator.data, **devices}
+    entry = MagicMock()
+    entry.runtime_data = coordinator
+    add_entities = MagicMock()
+    await binary_sensor.async_setup_entry(MagicMock(), entry, add_entities)
+    return [
+        entity
+        for call in add_entities.call_args_list
+        for entity in call.args[0]
+        if isinstance(entity, binary_sensor.SalusShadowFlag)
+    ]
+
+
+async def test_shadow_flags_become_entities_only_when_reported() -> None:
+    entities = await _shadow_entities(
+        {
+            "door": _shadow_device("door", "OS600", {f"ep3:{ZONE}": 1}),
+            "motion": _shadow_device("motion", "MS600", {f"ep3:{OCCUPANCY}": 0}),
+            "plain": _shadow_device("plain", "SP600", {"ep9:sOnOffS:OnOff": 1}),
+        }
+    )
+
+    prefix = f"salus_it600_cloud_{fixtures.GATEWAY_ID}_"
+    assert sorted(entity.unique_id for entity in entities) == [
+        f"{prefix}door_zone_alarm",
+        f"{prefix}motion_occupancy",
+    ]
+
+
+async def test_one_device_reporting_both_flags_gets_both_entities() -> None:
+    entities = await _shadow_entities({"both": _shadow_device("both", "MS600", {f"ep3:{ZONE}": 0, f"ep3:{OCCUPANCY}": 1})})
+
+    assert sorted(entity.translation_key for entity in entities) == ["occupancy", "zone_alarm"]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(1, True), (0, False), (2, False), (True, None), (1.0, None), ("1", None), (None, None)],
+)
+async def test_shadow_flag_state_is_on_for_the_integer_one_and_unknown_for_a_non_int(
+    value: object, expected: bool | None
+) -> None:
+    (entity,) = await _shadow_entities({"door": _shadow_device("door", "OS600", {f"ep3:{ZONE}": value})})
+
+    assert entity.is_on is expected
+
+
+async def test_shadow_flag_reads_the_lowest_endpoint() -> None:
+    (entity,) = await _shadow_entities(
+        {"door": _shadow_device("door", "OS600", {f"ep9:{ZONE}": 0, f"ep2:{ZONE}": 1})}
+    )
+
+    assert entity.is_on is True
+
+
+@pytest.mark.parametrize(
+    ("model", "flag", "device_class"),
+    [
+        ("OS600", ZONE, BinarySensorDeviceClass.DOOR),
+        ("MS600", OCCUPANCY, BinarySensorDeviceClass.MOTION),
+        ("XYZ", OCCUPANCY, BinarySensorDeviceClass.OCCUPANCY),
+        ("XYZ", ZONE, None),
+    ],
+)
+async def test_shadow_flag_device_class(model: str, flag: str, device_class: BinarySensorDeviceClass | None) -> None:
+    (entity,) = await _shadow_entities({"dev": _shadow_device("dev", model, {f"ep3:{flag}": 1})})
+
+    assert entity.device_class is device_class
+
+
+async def test_shadow_flag_names_and_does_not_replace_a_listing_binary_sensor() -> None:
+    """A WLS contact keeps its own entity and id. The shadow flag is an extra entity beside it."""
+
+    coordinator, _, _ = await create_coordinator()
+    coordinator.data = {
+        **coordinator.data,
+        "wls": {**_shadow_device("wls", "WLS600", {f"ep3:{ZONE}": 1}), "state": "off"},
+    }
+    entry = MagicMock()
+    entry.runtime_data = coordinator
+    add_entities = MagicMock()
+    await binary_sensor.async_setup_entry(MagicMock(), entry, add_entities)
+
+    created = [entity for call in add_entities.call_args_list for entity in call.args[0]]
+    base = next(entity for entity in created if type(entity) is SalusCloudBinarySensor)
+    flag = next(entity for entity in created if isinstance(entity, binary_sensor.SalusShadowFlag))
+    assert base.unique_id == f"salus_it600_cloud_{fixtures.GATEWAY_ID}_wls"
+    assert base.is_on is False
+    assert flag.unique_id == f"{base.unique_id}_zone_alarm"
+    assert flag.name.endswith(" Zone alarm")

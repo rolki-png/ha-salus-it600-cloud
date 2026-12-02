@@ -19,6 +19,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from . import wire
 from .coordinator import SalusCloudCoordinator, SalusDevice
 from .devices import is_climate_device
 from .entity import SalusEntity, async_add_salus_entities
@@ -32,6 +33,7 @@ from .heating import (
     DiagnosticMetric,
     HumidityMetric,
     TemperatureMetric,
+    decode_x100_cell,
     diagnostics,
     observe,
 )
@@ -62,6 +64,7 @@ async def async_setup_entry(
     _add_shown_temperature(entry, coordinator, async_add_entities, COOLING_SETPOINT_METRIC)
     _add_shown_temperature(entry, coordinator, async_add_entities, FLOOR_TEMPERATURE_METRIC)
     _add_humidity(entry, coordinator, async_add_entities, HUMIDITY_METRIC)
+    _add_ambient_temperature(entry, coordinator, async_add_entities)
     for metric in DIAGNOSTIC_METRICS:
         _add_diagnostic(entry, coordinator, async_add_entities, metric)
 
@@ -141,6 +144,27 @@ def _add_humidity(
     async_add_salus_entities(entry, coordinator, async_add_entities, records, entities)
 
 
+def _add_ambient_temperature(
+    entry: ConfigEntry,
+    coordinator: SalusCloudCoordinator,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Discover the ambient reading on its own seen set, so the cell can show up after the device."""
+
+    def records() -> dict[str, SalusDevice]:
+        data = coordinator.data or {}
+        return {
+            device_id: device
+            for device_id, device in data.items()
+            if wire.find_reported(device.get("_shadow_properties") or {}, wire.AMBIENT_TEMPERATURE_X100) is not None
+        }
+
+    def entities(device_id: str, device: SalusDevice) -> list[SalusAmbientTemperature]:
+        return [SalusAmbientTemperature(coordinator, device_id, device)]
+
+    async_add_salus_entities(entry, coordinator, async_add_entities, records, entities)
+
+
 def _has_temperature(device: dict[str, Any]) -> bool:
     """Check if device is a standalone temperature sensor."""
     device_type = (device.get("type") or "").lower()
@@ -186,6 +210,29 @@ class SalusHeatingTemperature(SalusEntity, SensorEntity):
         """Return the temperature in degrees Celsius."""
         observation = observe(self.shadow_properties)
         sample = None if observation is None else self._metric.read(observation)
+        return None if sample is None else sample.celsius()
+
+
+class SalusAmbientTemperature(SalusEntity, SensorEntity):
+    """Ambient temperature from the sTempS cluster, on any endpoint."""
+
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_suggested_display_precision = 1
+    _attr_translation_key = "ambient_temperature"
+
+    def __init__(self, coordinator: SalusCloudCoordinator, device_id: str, device: SalusDevice) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, device_id, device)
+        self._attr_name = f"{self._attr_name} Ambient temperature"
+        self._attr_unique_id = f"{self._attr_unique_id}_ambient_temperature"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return degrees Celsius. None when the cell is absent or not an int."""
+        found = wire.find_reported(self.shadow_properties, wire.AMBIENT_TEMPERATURE_X100)
+        sample = None if found is None else decode_x100_cell(found[1], present=True)
         return None if sample is None else sample.celsius()
 
 

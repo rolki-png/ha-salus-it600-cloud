@@ -8,7 +8,9 @@ The account shadow has a thermostat on endpoint 9, cluster `sIT600TH`. That is t
 
 The climate entity offers heat and off. Presets are schedule, manual, and frost protection. The target temperature is the heating setpoint. A slider drag waits 0.3 seconds, then the integration writes the last value. The current temperature comes from `LocalTemperature_x100`. The minimum and maximum follow `MinHeatSetpoint_x100` and `MaxHeatSetpoint_x100` when those cells are integers. A missing minimum stays at 5°C. A missing maximum stays at 35°C.
 
-Cool stays disabled. `SystemMode` is in the shadow. The integer that means cool is not proven, so the entity does not offer cool.
+A thermostat that reports `CoolingControl` as the integer 1 and `CoolingSetpoint_x100` as an integer gets a heat and cool target range in place of the single target temperature. Heat-only thermostats often report a leftover cooling setpoint below the heating setpoint, so the setpoint alone does not add the range. The low end is the heating setpoint and the high end is the cooling setpoint. Setting the range publishes both setpoints and a manual hold in one update, after the same 0.3 second wait. The range uses the same minimum and maximum as the heating slider. Any other thermostat keeps the single target temperature only.
+
+Cool stays disabled. `SystemMode` is in the shadow. The integer that means cool is not proven, so the entity does not offer cool, and a range write leaves `SystemMode` alone.
 
 ### Sensors
 
@@ -32,6 +34,16 @@ The thermostat gets these sensors when the matching shadow cell is present.
 
 Keypad lock exists when `LockKey` is present. Lock and unlock write `SetLockKey`.
 
+## Ambient temperature and shadow flags
+
+Any device whose shadow reports one of these cells on any endpoint gets the matching entity. When several endpoints report the same cell, the lowest endpoint wins. Each entity is added beside the entities a device already had, so no existing entity changes its id or its source.
+
+- Ambient temperature, from `sTempS:MeasuredValue_x100`, in hundredths of a degree. A value that is not an integer shows as unknown.
+- Zone alarm, a binary sensor from `sIASZS:ErrorIASZSAlarmed1`. The integer 1 is on, any other integer is off, and a value that is not an integer is unknown.
+- Occupancy, a binary sensor from `sOccupS:Occupancy`, read the same way.
+
+The device class of both binary sensors is door for OS600 and motion for MS600. Otherwise the existing type and model rules apply, and occupancy falls back to the occupancy class.
+
 ## Humidity
 
 `SunnySetpoint_x100` is the humidity cell. The Salus app shows it on the temperature curve. A thermostat that reports the key gets a humidity sensor, and the climate entity reports the same percent. A thermostat without the key gets neither. Home Assistant history records the sensor, so the percent is available beside temperature.
@@ -52,17 +64,17 @@ Endpoint 8 reports cluster `sIT600WC`. The shadow includes wiring-centre errors 
 
 ## Boiler receiver
 
-Endpoint 7 reports `sIT600I:RelayStatus`, plus `Mode` and the link counters `LastMessageLQI_d` and `LastMessageRSSI_d`. A switch entity reads `ep9:sOnOffS:OnOff` on a device whose type is switch or relay, or whose model starts with RS600, SPE600, or SR600. `RelayStatus` on endpoint 7 does not become a switch.
+Endpoint 7 reports `sIT600I:RelayStatus`, plus `Mode` and the link counters `LastMessageLQI_d` and `LastMessageRSSI_d`. A switch entity reads `ep9:sOnOffS:OnOff` on a device whose type is switch or relay, or whose model starts with RS600, SPE600, SR600, or SP600. A device type `Smart_Relay` is a switch too. SP600 is assumed to use the same `OnOff` cell as SR600. `RelayStatus` on endpoint 7 does not become a switch.
 
 ## Other devices the code still creates
 
-The climate check also accepts model prefixes HTRP-RF, TS600, VS10, VS20, SQ610, and FC600. Any device whose shadow reports `ep9:sIT600TH` cells is a thermostat too, whatever its model is called. The hard-wired `it600ThermHW_AC` is found that way.
+The climate check also accepts model prefixes HTRP-RF, TS600, VS10, VS20, SQ610, FC600, C900T, and TRV3RF. Any device whose shadow reports `ep9:sIT600TH` cells is a thermostat too, whatever its model is called. The hard-wired `it600ThermHW_AC` is found that way.
 
 Devices can sit inside floor or room groups made in the Salus app. The cloud then nests them, and any OneTouch rules, one level down in the gateway details. A group has an `items` list but no device code. Setup reads grouped and ungrouped devices alike.
 
 When the device list contains them, the integration also creates these entities.
 
-- A switch for RS600, SPE600, or SR600.
+- A switch for RS600, SPE600, SR600, or SP600, or for a device of type `Smart_Relay`.
 - A binary sensor for a door, a window, motion, occupancy, or a WLS contact. A WLS contact uses the moisture class. A window contact is a window, and a door contact is a door. A contact with no state field stays unknown.
 - A button for a OneTouch rule you created. A rule whose name starts with `_` is skipped.
 - A temperature sensor for a device whose type is a temperature sensor.

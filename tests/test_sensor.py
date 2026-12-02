@@ -551,3 +551,89 @@ async def test_floor_reading_that_appears_later_is_added_once() -> None:
     coordinator.async_set_updated_data({})
     coordinator.async_set_updated_data(dict(coordinator.data))
     assert add_entities.call_count == calls
+
+
+AMBIENT = "sTempS:MeasuredValue_x100"
+
+
+def _with_devices(coordinator: object, **devices: tuple[str, dict[str, object]]) -> None:
+    for device_id, (model, properties) in devices.items():
+        coordinator.data = {
+            **coordinator.data,
+            device_id: {
+                "id": device_id,
+                "name": device_id,
+                "model": model,
+                "_gateway_id": fixtures.GATEWAY_ID,
+                "_shadow_properties": properties,
+                "_fresh": True,
+            },
+        }
+
+
+async def _ambient_entities(coordinator: object) -> list[sensor.SalusAmbientTemperature]:
+    entry = MagicMock()
+    entry.runtime_data = coordinator
+    add_entities = MagicMock()
+    await sensor.async_setup_entry(MagicMock(), entry, add_entities)
+    return [
+        entity
+        for call in add_entities.call_args_list
+        for entity in call.args[0]
+        if isinstance(entity, sensor.SalusAmbientTemperature)
+    ]
+
+
+async def test_ambient_temperature_sensor_only_where_the_shadow_reports_it() -> None:
+    coordinator, _, _ = await create_coordinator()
+    _with_devices(
+        coordinator,
+        door=("OS600", {f"ep3:{AMBIENT}": 2150}),
+        plug=("SP600", {"ep9:sOnOffS:OnOff": 1}),
+    )
+
+    entities = await _ambient_entities(coordinator)
+
+    assert [entity.unique_id for entity in entities] == [_uid("door", "ambient_temperature")]
+    assert entities[0].device_class is SensorDeviceClass.TEMPERATURE
+    assert entities[0].native_unit_of_measurement == UnitOfTemperature.CELSIUS
+    assert entities[0].translation_key == "ambient_temperature"
+    assert entities[0].name.endswith(" Ambient temperature")
+
+
+async def test_ambient_temperature_reads_the_lowest_endpoint() -> None:
+    coordinator, _, _ = await create_coordinator()
+    _with_devices(coordinator, door=("OS600", {f"ep9:{AMBIENT}": 3000, f"ep2:{AMBIENT}": 2150}))
+
+    (entity,) = await _ambient_entities(coordinator)
+    entity.hass = MagicMock()
+
+    assert entity.native_value == 21.5
+
+
+@pytest.mark.parametrize("value", [True, 21.5, "21.5", None])
+async def test_ambient_temperature_that_is_not_an_int_is_unknown(value: object) -> None:
+    coordinator, _, _ = await create_coordinator()
+    _with_devices(coordinator, door=("OS600", {f"ep3:{AMBIENT}": value}))
+
+    (entity,) = await _ambient_entities(coordinator)
+
+    assert entity.native_value is None
+
+
+async def test_thermostat_sensors_and_ids_are_unchanged_by_an_ambient_cell() -> None:
+    """A thermostat that also reports an ambient cell keeps every existing sensor and id."""
+
+    coordinator, _, _ = await create_coordinator()
+    entry = MagicMock()
+    entry.runtime_data = coordinator
+    before = MagicMock()
+    await sensor.async_setup_entry(MagicMock(), entry, before)
+    before_ids = [entity.unique_id for call in before.call_args_list for entity in call.args[0]]
+
+    coordinator.data[fixtures.THERMOSTAT_ID]["_shadow_properties"][f"ep9:{AMBIENT}"] = 2000
+    after = MagicMock()
+    await sensor.async_setup_entry(MagicMock(), entry, after)
+    after_ids = [entity.unique_id for call in after.call_args_list for entity in call.args[0]]
+
+    assert after_ids == [*before_ids, _uid(fixtures.THERMOSTAT_ID, "ambient_temperature")]

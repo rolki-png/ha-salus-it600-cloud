@@ -20,6 +20,7 @@ Full-featured Home Assistant integration for controlling Salus iT600 smart home 
 #### 🌡️ Climate (Thermostats)
 - Read current and target temperature
 - **Set target temperature** with 0.5°C precision
+- **Set a heat and cool range** (`target_temp_low`, `target_temp_high`) on thermostats with cooling control switched on
 - **Three preset modes:**
   - **Schedule** - Follow programmed schedule (HoldType = 0)
   - **Manual** - Hold specific temperature (HoldType = 2)
@@ -29,7 +30,7 @@ Full-featured Home Assistant integration for controlling Salus iT600 smart home 
 
 #### 🔌 Switches
 - **Full control** - Turn switches/relays on and off
-- RS600, SPE600, SR600 models supported
+- RS600, SPE600, SR600, SP600 models and `Smart_Relay` devices supported
 - Examples: boiler control, plug switches, relay switches
 
 #### 📊 Sensors
@@ -195,21 +196,26 @@ Automatically installed:
 - **VS10/VS20** - Wired thermostats
 - **SQ610** - Thermostat with humidity sensor
 - **FC600** - Fan coil thermostat
+- **C900T** - Thermostat
+- **TRV3RF** - Radiator valve thermostat
 
 ### Switches/Relays
 - **RS600** - Relay switch
 - **SPE600** - Smart plug
+- **SP600** - Smart plug
 - **SR600** - Boiler switch
 
 ### Sensors
 - **Temperature sensors** - IT600TH models
 - **Humidity sensors** - SQ610 models
 - **Battery sensors** - All battery-powered devices
+- **Ambient temperature** - Any device that reports `sTempS:MeasuredValue_x100`
 
 ### Binary Sensors
 - **WLS** - Door/window sensors
 - **Motion sensors**
 - **Occupancy sensors**
+- **Zone alarm and occupancy flags** - Any device that reports `sIASZS:ErrorIASZSAlarmed1` or `sOccupS:Occupancy`, such as OS600 doors and MS600 motion sensors
 
 ## 🐛 Troubleshooting
 

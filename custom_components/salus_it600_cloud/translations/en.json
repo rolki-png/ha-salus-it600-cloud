@@ -57,6 +57,9 @@
   },
   "entity": {
     "binary_sensor": {
+      "occupancy": {
+        "name": "Occupancy"
+      },
       "problem": {
         "name": "Problem"
       },
@@ -66,6 +69,9 @@
           "off": "Idle",
           "on": "Heating"
         }
+      },
+      "zone_alarm": {
+        "name": "Zone alarm"
       }
     },
     "climate": {
@@ -87,6 +93,9 @@
       }
     },
     "sensor": {
+      "ambient_temperature": {
+        "name": "Ambient temperature"
+      },
       "battery_level": {
         "name": "Battery level"
       },

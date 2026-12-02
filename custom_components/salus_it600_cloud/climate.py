@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import Any
 
 from homeassistant.components.climate import (
+    ATTR_TARGET_TEMP_HIGH,
+    ATTR_TARGET_TEMP_LOW,
     ClimateEntity,
     ClimateEntityFeature,
     HVACAction,
@@ -58,23 +62,34 @@ async def async_setup_entry(
     async_add_salus_entities(entry, coordinator, async_add_entities, records, entities)
 
 
+_HEAT_FEATURES = (
+    ClimateEntityFeature.TARGET_TEMPERATURE
+    | ClimateEntityFeature.PRESET_MODE
+    | ClimateEntityFeature.TURN_ON
+    | ClimateEntityFeature.TURN_OFF
+)
+# The frontend draws the single-target slider whenever that feature is set, so the range replaces it.
+_RANGE_FEATURES = (_HEAT_FEATURES & ~ClimateEntityFeature.TARGET_TEMPERATURE) | ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
+
+
 class SalusCloudClimate(SalusEntity, ClimateEntity):
     """Salus iT600 thermostat."""
 
     _attr_translation_key = "thermostat"
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
-    _attr_supported_features = (
-        ClimateEntityFeature.TARGET_TEMPERATURE
-        | ClimateEntityFeature.PRESET_MODE
-        | ClimateEntityFeature.TURN_ON
-        | ClimateEntityFeature.TURN_OFF
-    )
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
     _attr_preset_modes = list(PRESET_SLUGS)
     _attr_target_temperature_step = 0.5
     _attr_min_temp = 5.0
     _attr_max_temp = 35.0
     _temperature_write: asyncio.Task[None] | None = None
+
+    @property
+    def supported_features(self) -> ClimateEntityFeature:
+        """Add the target range when cooling control is on and the thermostat reports a cooling setpoint."""
+        if self._cooling_range() is not None:
+            return _RANGE_FEATURES
+        return _HEAT_FEATURES
 
     @property
     def min_temp(self) -> float:
@@ -106,10 +121,32 @@ class SalusCloudClimate(SalusEntity, ClimateEntity):
 
     @property
     def target_temperature(self) -> float | None:
-        """Return the target temperature."""
+        """Return the heating setpoint, or None while the range shows it as the low end."""
+        if self._cooling_range() is not None:
+            return None
+        return self._heating_setpoint()
+
+    @property
+    def target_temperature_low(self) -> float | None:
+        """Return the heating setpoint."""
+        return self._heating_setpoint()
+
+    def _heating_setpoint(self) -> float | None:
         observation = observe(self.shadow_properties)
         sample = None if observation is None else observation.heating_setpoint
         return None if sample is None else sample.celsius()
+
+    @property
+    def target_temperature_high(self) -> float | None:
+        """Return the cooling setpoint while the range is offered."""
+        sample = self._cooling_range()
+        return None if sample is None else sample.celsius()
+
+    def _cooling_range(self) -> CentiCelsius | None:
+        observation = observe(self.shadow_properties)
+        if observation is None or not observation.cooling.enabled:
+            return None
+        return observation.cooling.sample
 
     @property
     def hvac_mode(self) -> HVACMode | None:
@@ -133,11 +170,17 @@ class SalusCloudClimate(SalusEntity, ClimateEntity):
         return None if observation is None else observation.preset_slug()
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        """Set target temperature. A newer setpoint cancels a write that has not been sent."""
-        if (temperature := kwargs.get(ATTR_TEMPERATURE)) is None:
+        """Set the target temperature or the heat and cool range. A newer target cancels a write not yet sent."""
+        low = kwargs.get(ATTR_TARGET_TEMP_LOW)
+        high = kwargs.get(ATTR_TARGET_TEMP_HIGH)
+        if low is not None and high is not None:
+            send = partial(self.coordinator.async_set_temperature_range, self._device_id, float(low), float(high))
+        elif (temperature := kwargs.get(ATTR_TEMPERATURE)) is not None:
+            send = partial(self.coordinator.async_set_temperature, self._device_id, float(temperature))
+        else:
             return
         self._cancel_pending_temperature_write()
-        write = asyncio.create_task(self._async_write_temperature(float(temperature)))
+        write = asyncio.create_task(self._async_write_after_debounce(send))
         self._temperature_write = write
         try:
             await write
@@ -146,9 +189,9 @@ class SalusCloudClimate(SalusEntity, ClimateEntity):
             if current is not None and current.cancelling():
                 raise
 
-    async def _async_write_temperature(self, temperature: float) -> None:
+    async def _async_write_after_debounce(self, send: Callable[[], Awaitable[None]]) -> None:
         await asyncio.sleep(TARGET_TEMPERATURE_DEBOUNCE_SECONDS)
-        await self.coordinator.async_set_temperature(self._device_id, temperature)
+        await send()
 
     def _cancel_pending_temperature_write(self) -> None:
         write = self._temperature_write
