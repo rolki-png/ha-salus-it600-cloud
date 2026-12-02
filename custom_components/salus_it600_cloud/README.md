@@ -29,7 +29,7 @@ Full-featured Home Assistant integration for controlling Salus iT600 smart home 
 
 #### 🔌 Switches
 - **Full control** - Turn switches/relays on and off
-- RS600, SPE600, SR600 models supported
+- RS600, SPE600, SR600, SP600 models and `Smart_Relay` devices supported
 - Examples: boiler control, plug switches, relay switches
 
 #### 📊 Sensors
@@ -195,10 +195,13 @@ Automatically installed:
 - **VS10/VS20** - Wired thermostats
 - **SQ610** - Thermostat with humidity sensor
 - **FC600** - Fan coil thermostat
+- **C900T** - Thermostat
+- **TRV3RF** - Radiator valve thermostat
 
 ### Switches/Relays
 - **RS600** - Relay switch
 - **SPE600** - Smart plug
+- **SP600** - Smart plug
 - **SR600** - Boiler switch
 
 ### Sensors

@@ -9,7 +9,7 @@ Home Assistant custom integration for Salus iT600 devices through the Salus Clou
 - Room temperature, humidity, heating setpoint, a floor temperature sensor when the thermostat has a floor probe, and a cooling setpoint sensor when the shadow reports cooling
 - Heat-demand binary sensor from `RunningState`
 - Battery level, signal strength, link quality, a problem sensor, and a keypad lock when the thermostat reports them
-- Switches, binary sensors, and OneTouch buttons when present on the account
+- Switches, binary sensors, and OneTouch buttons when present on the account, including C900T and TRV3RF thermostats and SP600 plugs
 - Options for poll timing and the failed-poll repair
 - A diagnostics download that omits the account password and gateway secrets
 

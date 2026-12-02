@@ -6,8 +6,9 @@ from typing import Any
 
 from .heating import reports_thermostat
 
-CLIMATE_MODELS = ("HTRP-RF", "TS600", "VS10", "VS20", "SQ610", "FC600")
-SWITCH_MODELS = ("RS600", "SPE600", "SR600")
+CLIMATE_MODELS = ("HTRP-RF", "TS600", "VS10", "VS20", "SQ610", "FC600", "C900T", "TRV3RF")
+SWITCH_TYPES = ("switch", "relay", "smart_relay")
+SWITCH_MODELS = ("RS600", "SPE600", "SR600", "SP600")
 
 
 def is_climate_device(device: dict[str, Any]) -> bool:
@@ -25,7 +26,7 @@ def is_climate_device(device: dict[str, Any]) -> bool:
 
 def is_switch_device(device: dict[str, Any]) -> bool:
     """Return whether the device is a relay or a smart plug."""
-    return (device.get("type") or "").lower() in ("switch", "relay") or (device.get("model") or "").upper().startswith(
+    return (device.get("type") or "").lower() in SWITCH_TYPES or (device.get("model") or "").upper().startswith(
         SWITCH_MODELS
     )
 
