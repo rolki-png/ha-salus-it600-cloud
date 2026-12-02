@@ -68,6 +68,8 @@ _HEAT_FEATURES = (
     | ClimateEntityFeature.TURN_ON
     | ClimateEntityFeature.TURN_OFF
 )
+# The frontend draws the single-target slider whenever that feature is set, so the range replaces it.
+_RANGE_FEATURES = (_HEAT_FEATURES & ~ClimateEntityFeature.TARGET_TEMPERATURE) | ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
 
 
 class SalusCloudClimate(SalusEntity, ClimateEntity):
@@ -86,7 +88,7 @@ class SalusCloudClimate(SalusEntity, ClimateEntity):
     def supported_features(self) -> ClimateEntityFeature:
         """Add the target range when cooling control is on and the thermostat reports a cooling setpoint."""
         if self._cooling_range() is not None:
-            return _HEAT_FEATURES | ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
+            return _RANGE_FEATURES
         return _HEAT_FEATURES
 
     @property
@@ -119,15 +121,20 @@ class SalusCloudClimate(SalusEntity, ClimateEntity):
 
     @property
     def target_temperature(self) -> float | None:
-        """Return the target temperature."""
-        observation = observe(self.shadow_properties)
-        sample = None if observation is None else observation.heating_setpoint
-        return None if sample is None else sample.celsius()
+        """Return the heating setpoint, or None while the range shows it as the low end."""
+        if self._cooling_range() is not None:
+            return None
+        return self._heating_setpoint()
 
     @property
     def target_temperature_low(self) -> float | None:
         """Return the heating setpoint."""
-        return self.target_temperature
+        return self._heating_setpoint()
+
+    def _heating_setpoint(self) -> float | None:
+        observation = observe(self.shadow_properties)
+        sample = None if observation is None else observation.heating_setpoint
+        return None if sample is None else sample.celsius()
 
     @property
     def target_temperature_high(self) -> float | None:

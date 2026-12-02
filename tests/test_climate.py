@@ -380,7 +380,7 @@ async def test_cooling_cells_do_not_add_a_cool_mode() -> None:
     assert entity.hvac_modes == [HVACMode.HEAT, HVACMode.OFF]
     assert entity.preset_modes == ["schedule", "manual", "away"]
     assert (entity.min_temp, entity.max_temp) == (5.0, 35.0)
-    assert entity.target_temperature == 21.0
+    assert entity.target_temperature_low == 21.0
 
 
 COOLING_SETPOINT = "ep9:sIT600TH:CoolingSetpoint_x100"
@@ -424,10 +424,12 @@ async def test_a_cooling_setpoint_without_cooling_control_does_not_add_the_range
 async def test_a_reported_cooling_setpoint_adds_the_target_range() -> None:
     entity = await _climate_with(**{COOLING_CONTROL: 1, COOLING_SETPOINT: 2600})
 
-    assert entity.supported_features == HEAT_ONLY_FEATURES | ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
+    assert entity.supported_features == (
+        HEAT_ONLY_FEATURES & ~ClimateEntityFeature.TARGET_TEMPERATURE
+    ) | ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
     assert entity.target_temperature_low == 21.0
     assert entity.target_temperature_high == 26.0
-    assert entity.target_temperature == 21.0
+    assert entity.target_temperature is None
     assert entity.hvac_modes == [HVACMode.HEAT, HVACMode.OFF]
 
 
