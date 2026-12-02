@@ -8,7 +8,9 @@ The account shadow has a thermostat on endpoint 9, cluster `sIT600TH`. That is t
 
 The climate entity offers heat and off. Presets are schedule, manual, and frost protection. The target temperature is the heating setpoint. A slider drag waits 0.3 seconds, then the integration writes the last value. The current temperature comes from `LocalTemperature_x100`. The minimum and maximum follow `MinHeatSetpoint_x100` and `MaxHeatSetpoint_x100` when those cells are integers. A missing minimum stays at 5°C. A missing maximum stays at 35°C.
 
-Cool stays disabled. `SystemMode` is in the shadow. The integer that means cool is not proven, so the entity does not offer cool.
+A thermostat that reports `CoolingSetpoint_x100` as an integer also gets a heat and cool target range. The low end is the heating setpoint and the high end is the cooling setpoint. Setting the range publishes both setpoints and a manual hold in one update, after the same 0.3 second wait. The range uses the same minimum and maximum as the heating slider. A thermostat that does not report the cell keeps the single target temperature only.
+
+Cool stays disabled. `SystemMode` is in the shadow. The integer that means cool is not proven, so the entity does not offer cool, and a range write leaves `SystemMode` alone.
 
 ### Sensors
 

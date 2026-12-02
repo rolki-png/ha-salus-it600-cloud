@@ -4,7 +4,7 @@ Home Assistant custom integration for Salus iT600 devices through the Salus Clou
 
 ## Features
 
-- Climate control for SQ610 and related thermostats
+- Climate control for SQ610 and related thermostats, with a heat and cool target range on thermostats that report a cooling setpoint
 - MQTT shadow push with REST poll fallback
 - Room temperature, humidity, heating setpoint, a floor temperature sensor when the thermostat has a floor probe, and a cooling setpoint sensor when the shadow reports cooling
 - Heat-demand binary sensor from `RunningState`

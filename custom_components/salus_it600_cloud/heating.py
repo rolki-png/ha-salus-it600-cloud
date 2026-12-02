@@ -490,8 +490,10 @@ _HOLD_LABELS: dict[int, str] = {
     _PRESET_RAW["away"]: "Frost Protection",
 }
 
+_COOLING_SETPOINT_KEY = "ep9:sIT600TH:CoolingSetpoint_x100"
 _HOLD_WIRE = ("ep9:sIT600TH:SetHoldType", "ep9:sIT600TH:HoldType")
 _SETPOINT_WIRE = ("ep9:sIT600TH:SetHeatingSetpoint_x100", "ep9:sIT600TH:HeatingSetpoint_x100")
+_COOLING_WIRE = ("ep9:sIT600TH:SetCoolingSetpoint_x100", _COOLING_SETPOINT_KEY)
 _SYSTEM_WIRE = ("ep9:sIT600TH:SetSystemMode", "ep9:sIT600TH:SystemMode")
 _READ_ONLY = {
     "running_state": "ep9:sIT600TH:RunningState",
@@ -500,7 +502,6 @@ _READ_ONLY = {
 }
 _MIN_HEAT_KEY = "ep9:sIT600TH:MinHeatSetpoint_x100"
 _MAX_HEAT_KEY = "ep9:sIT600TH:MaxHeatSetpoint_x100"
-_COOLING_SETPOINT_KEY = "ep9:sIT600TH:CoolingSetpoint_x100"
 _COOLING_CONTROL_KEY = "ep9:sIT600TH:CoolingControl"
 # The Salus temperature curve labels this cell Humidity. The cloud integer is already a percent.
 _HUMIDITY_KEY = "ep9:sIT600TH:SunnySetpoint_x100"
@@ -520,6 +521,7 @@ class ThermostatCommand:
 
     HOLD = _HOLD_WIRE[0]
     SETPOINT = _SETPOINT_WIRE[0]
+    COOLING_SETPOINT = _COOLING_WIRE[0]
     SYSTEM_MODE = _SYSTEM_WIRE[0]
     LOCK = _LOCK_WIRE[0]
 
@@ -531,7 +533,7 @@ def hold_raw_for_preset(slug: str) -> int:
 
 def desired_to_reported_thermostat() -> dict[str, str]:
     """Reported names for thermostat commands. state.py is the only caller."""
-    return dict((_HOLD_WIRE, _SETPOINT_WIRE, _SYSTEM_WIRE, _LOCK_WIRE))
+    return dict((_HOLD_WIRE, _SETPOINT_WIRE, _COOLING_WIRE, _SYSTEM_WIRE, _LOCK_WIRE))
 
 
 def decode_running_cell(value: Any, *, present: bool) -> Demand:
