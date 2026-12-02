@@ -32,6 +32,16 @@ The thermostat gets these sensors when the matching shadow cell is present.
 
 Keypad lock exists when `LockKey` is present. Lock and unlock write `SetLockKey`.
 
+## Ambient temperature and shadow flags
+
+Any device whose shadow reports one of these cells on any endpoint gets the matching entity. When several endpoints report the same cell, the lowest endpoint wins. Each entity is added beside the entities a device already had, so no existing entity changes its id or its source.
+
+- Ambient temperature, from `sTempS:MeasuredValue_x100`, in hundredths of a degree. A value that is not an integer shows as unknown.
+- Zone alarm, a binary sensor from `sIASZS:ErrorIASZSAlarmed1`. The integer 1 is on, any other integer is off, and a value that is not an integer is unknown.
+- Occupancy, a binary sensor from `sOccupS:Occupancy`, read the same way.
+
+The device class of both binary sensors is door for OS600 and motion for MS600. Otherwise the existing type and model rules apply, and occupancy falls back to the occupancy class.
+
 ## Humidity
 
 `SunnySetpoint_x100` is the humidity cell. The Salus app shows it on the temperature curve. A thermostat that reports the key gets a humidity sensor, and the climate entity reports the same percent. A thermostat without the key gets neither. Home Assistant history records the sensor, so the percent is available beside temperature.

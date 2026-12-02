@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - C900T and TRV3RF are thermostats. SP600 and devices of type `Smart_Relay` are switches.
+- An ambient temperature sensor (`ambient_temperature`) from `sTempS:MeasuredValue_x100`, and zone alarm (`zone_alarm`) and occupancy (`occupancy`) binary sensors from `sIASZS:ErrorIASZSAlarmed1` and `sOccupS:Occupancy`, on any device whose shadow reports them. The lowest endpoint wins. OS600 reads as a door and MS600 as motion.
 
 ## [1.6.1] - 2026-11-20
 

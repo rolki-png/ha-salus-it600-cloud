@@ -208,11 +208,13 @@ Automatically installed:
 - **Temperature sensors** - IT600TH models
 - **Humidity sensors** - SQ610 models
 - **Battery sensors** - All battery-powered devices
+- **Ambient temperature** - Any device that reports `sTempS:MeasuredValue_x100`
 
 ### Binary Sensors
 - **WLS** - Door/window sensors
 - **Motion sensors**
 - **Occupancy sensors**
+- **Zone alarm and occupancy flags** - Any device that reports `sIASZS:ErrorIASZSAlarmed1` or `sOccupS:Occupancy`, such as OS600 doors and MS600 motion sensors
 
 ## 🐛 Troubleshooting
 

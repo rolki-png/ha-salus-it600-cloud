@@ -8,6 +8,7 @@ from custom_components.salus_it600_cloud.heating import PRESET_SLUGS
 ROOT = Path(__file__).parents[1] / "custom_components" / "salus_it600_cloud"
 
 SENSOR_NAMES = {
+    "ambient_temperature": "Ambient temperature",
     "battery_level": "Battery level",
     "cooling_setpoint": "Cooling setpoint",
     "floor_temperature": "Floor temperature",

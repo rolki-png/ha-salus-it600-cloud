@@ -57,6 +57,9 @@
   },
   "entity": {
     "binary_sensor": {
+      "occupancy": {
+        "name": "Obsazenost"
+      },
       "problem": {
         "name": "Problém"
       },
@@ -66,6 +69,9 @@
           "off": "Nečinný",
           "on": "Topení"
         }
+      },
+      "zone_alarm": {
+        "name": "Alarm zóny"
       }
     },
     "climate": {
@@ -87,6 +93,9 @@
       }
     },
     "sensor": {
+      "ambient_temperature": {
+        "name": "Okolní teplota"
+      },
       "battery_level": {
         "name": "Úroveň baterie"
       },
