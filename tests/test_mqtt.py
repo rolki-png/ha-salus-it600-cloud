@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -24,8 +25,8 @@ DEVICE_CODES = [fixtures.THERMOSTAT_CODE, fixtures.THERMOSTAT_2_CODE, fixtures.R
 
 
 class _MessageInfo:
-    def __init__(self, published: bool) -> None:
-        self.rc = mqtt.MQTT_ERR_SUCCESS
+    def __init__(self, published: bool, rc: int = mqtt.MQTT_ERR_SUCCESS) -> None:
+        self.rc = rc
         self._published = published
 
     def wait_for_publish(self, timeout: float | None = None) -> None:
@@ -49,17 +50,38 @@ class _Broker:
         *,
         deny_subscribe: bool = False,
         disconnect_on_subscribe: bool = False,
+        loss_heard_before_subscribe_returns: bool = False,
         publish_succeeds: bool = True,
+        failing_connects: tuple[str, ...] = (),
     ) -> None:
+        """Initialize the broker.
+
+        loss_heard_before_subscribe_returns: with disconnect_on_subscribe, the event loop hears of the loss
+            before the client.subscribe call that caused it returns
+        failing_connects: fate of the first connections in order: "dropped" right after CONNACK, "refused",
+            "closed" for a socket lost after CONNACK that paho reports only when the client is stopped,
+            "closing" for a socket lost after CONNACK, where the event loop hears of the loss before the first
+            client.subscribe call returns, or
+            "held" for a CONNACK that is sent only when the test calls accept()
+        """
         self.deny_subscribe = deny_subscribe
         self.disconnect_on_subscribe = disconnect_on_subscribe
+        self.loss_heard_before_subscribe_returns = loss_heard_before_subscribe_returns
         self.publish_succeeds = publish_succeeds
+        self.failing_connects = failing_connects
         self.clients: list[_Client] = []
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     def create_client(self, client_id: str) -> "_Client":
+        self._loop = asyncio.get_running_loop()
         client = _Client(self, client_id)
         self.clients.append(client)
         return client
+
+    def wait_for_queued_callbacks(self) -> None:
+        handled = threading.Event()
+        self._loop.call_soon_threadsafe(handled.set)
+        assert handled.wait(timeout=3)
 
 
 class _Client:
@@ -76,8 +98,11 @@ class _Client:
         self.host = ""
         self.subscriptions: list[list[str]] = []
         self.published: list[tuple[str, Any, int]] = []
+        self.started = False
         self.stopped = False
         self._connected = False
+        self._unreported_close = False
+        self._closes_at_subscribe = False
         self._mid = 0
 
     def tls_set_context(self, context: object = None) -> None:
@@ -90,10 +115,28 @@ class _Client:
         self.host = host
 
     def loop_start(self) -> None:
-        self._connected = True
-        self.on_connect(self, None, None, ReasonCode(PacketTypes.CONNACK, "Success"), None)
+        index = self.broker.clients.index(self)
+        fate = self.broker.failing_connects[index] if index < len(self.broker.failing_connects) else None
+        self.started = True
+        if fate == "held":
+            return
+        if fate == "refused":
+            self.on_connect(self, None, None, ReasonCode(PacketTypes.CONNACK, "Not authorized"), None)
+            self.drop()
+            return
+        self.accept()
+        if fate == "dropped":
+            self.drop()
+        if fate == "closed":
+            self._connected = False
+            self._unreported_close = True
+        if fate == "closing":
+            self._closes_at_subscribe = True
 
     def loop_stop(self) -> None:
+        if self._unreported_close:
+            self._unreported_close = False
+            self.drop()
         self.stopped = True
 
     def disconnect(self, *args: object, **kwargs: object) -> None:
@@ -102,11 +145,20 @@ class _Client:
     def is_connected(self) -> bool:
         return self._connected
 
-    def subscribe(self, topics: list[tuple[str, int]]) -> tuple[int, int]:
+    def subscribe(self, topics: list[tuple[str, int]]) -> tuple[int, int | None]:
+        if self._closes_at_subscribe:
+            self._closes_at_subscribe = False
+            self.drop()
+        if not self._connected:
+            # A command woken by this connection gets to run before the failed call returns
+            self.broker.wait_for_queued_callbacks()
+            return mqtt.MQTT_ERR_NO_CONN, None
         self._mid += 1
         self.subscriptions.append([topic for topic, _ in topics])
         if self.broker.disconnect_on_subscribe:
             self.drop()
+            if self.broker.loss_heard_before_subscribe_returns:
+                self.broker.wait_for_queued_callbacks()
             return mqtt.MQTT_ERR_SUCCESS, self._mid
         code = 0x80 if self.broker.deny_subscribe else 1
         self.on_subscribe(
@@ -115,8 +167,14 @@ class _Client:
         return mqtt.MQTT_ERR_SUCCESS, self._mid
 
     def publish(self, topic: str, payload: str, qos: int = 0, retain: bool = False) -> _MessageInfo:
+        if not self._connected:
+            return _MessageInfo(False, mqtt.MQTT_ERR_NO_CONN)
         self.published.append((topic, json.loads(payload), qos))
         return _MessageInfo(self.broker.publish_succeeds)
+
+    def accept(self) -> None:
+        self._connected = True
+        self.on_connect(self, None, None, ReasonCode(PacketTypes.CONNACK, "Success"), None)
 
     def drop(self) -> None:
         self._connected = False
@@ -306,3 +364,98 @@ async def test_renews_credentials_before_they_expire() -> None:
 
     assert credentials.calls == 2
     assert broker.clients[0].stopped is True
+
+
+async def test_command_waits_for_next_connection_when_accepted_connection_is_already_lost() -> None:
+    """Command sent while the broker accepts a connection and drops it at once goes out on the next connection."""
+
+    broker = _Broker(failing_connects=("dropped",))
+    connection = _connection(broker)
+    await connection.async_start(DEVICE_CODES)
+
+    await connection.async_publish_shadow(fixtures.RELAY_CODE, "11", {"ep9:sOnOffS:SetOnOff": 1})
+    await connection.async_stop()
+
+    assert [len(client.published) for client in broker.clients] == [0, 1]
+
+
+async def test_command_waits_for_next_connection_when_connection_is_lost_before_the_command_resumes() -> None:
+    """Command woken by a connection that is lost before the command resumes goes out on the next connection."""
+
+    broker = _Broker(failing_connects=("held",))
+    connection = _connection(broker)
+    await connection.async_start(DEVICE_CODES)
+    command = asyncio.create_task(
+        connection.async_publish_shadow(fixtures.RELAY_CODE, "11", {"ep9:sOnOffS:SetOnOff": 1})
+    )
+    await _until(lambda: broker.clients and broker.clients[0].started)
+    await asyncio.sleep(0.05)
+
+    # The loss reaches the event loop after the step that marks the connection as usable, before the command resumes
+    broker.clients[0].accept()
+    asyncio.get_running_loop().call_soon(broker.clients[0].drop)
+    await command
+    await connection.async_stop()
+
+    assert [len(client.published) for client in broker.clients] == [0, 1]
+
+
+async def test_connections_lost_before_subscribing_do_not_disable_push() -> None:
+    """Connections that fail before any subscription reached the broker leave push to the next connection."""
+
+    broker = _Broker(failing_connects=("dropped", "refused"))
+    push_states: list[bool] = []
+    connection = _connection(broker, push_states=push_states)
+    await connection.async_start(DEVICE_CODES)
+
+    await _until(lambda: connection.push_available is not None)
+    await connection.async_stop()
+
+    assert push_states == [True]
+
+
+async def test_subscribe_failing_on_closed_socket_does_not_disable_push() -> None:
+    """Subscription that could not be sent on a closed socket is not held against the connections after it."""
+
+    broker = _Broker(failing_connects=("closed", "refused"))
+    push_states: list[bool] = []
+    connection = _connection(broker, push_states=push_states)
+    await connection.async_start(DEVICE_CODES)
+
+    await _until(lambda: connection.push_available is not None)
+    await connection.async_stop()
+
+    assert push_states == [True]
+    assert [len(client.subscriptions) for client in broker.clients] == [0, 0, 1]
+
+
+async def test_connection_lost_before_any_subscribe_was_sent_does_not_disable_push() -> None:
+    """Loss that reaches the event loop while subscribing, before any SUBSCRIBE went out, is not a refusal."""
+
+    broker = _Broker(failing_connects=("closing",))
+    push_states: list[bool] = []
+    connection = _connection(broker, push_states=push_states)
+    await connection.async_start(DEVICE_CODES)
+
+    await _until(lambda: connection.push_available is not None)
+    await connection.async_stop()
+
+    assert push_states == [True]
+    assert [len(client.subscriptions) for client in broker.clients] == [0, 1]
+
+
+async def test_disconnect_heard_before_the_first_of_two_subscribes_returns_disables_push() -> None:
+    """Refusal by disconnect is recognised when the loss is heard before the SUBSCRIBE that caused it is recorded."""
+
+    codes = [f"{fixtures.GATEWAY_CODE}-SR600-{index:016X}" for index in range(11)]
+    broker = _Broker(disconnect_on_subscribe=True, loss_heard_before_subscribe_returns=True)
+    push_states: list[bool] = []
+    connection = _connection(broker, push_states=push_states)
+    await connection.async_start(codes)
+    await _until(lambda: len(broker.clients) == 2 and broker.clients[1].is_connected())
+
+    await connection.async_publish_shadow(fixtures.RELAY_CODE, "11", {"ep9:sOnOffS:SetOnOff": 0})
+    await connection.async_stop()
+
+    assert push_states == [False]
+    assert [len(client.subscriptions) for client in broker.clients] == [1, 0]
