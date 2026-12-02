@@ -20,7 +20,7 @@ Full-featured Home Assistant integration for controlling Salus iT600 smart home 
 #### 🌡️ Climate (Thermostats)
 - Read current and target temperature
 - **Set target temperature** with 0.5°C precision
-- **Set a heat and cool range** (`target_temp_low`, `target_temp_high`) on thermostats that report a cooling setpoint
+- **Set a heat and cool range** (`target_temp_low`, `target_temp_high`) on thermostats with cooling control switched on
 - **Three preset modes:**
   - **Schedule** - Follow programmed schedule (HoldType = 0)
   - **Manual** - Hold specific temperature (HoldType = 2)

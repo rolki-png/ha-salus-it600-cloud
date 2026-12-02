@@ -384,6 +384,7 @@ async def test_cooling_cells_do_not_add_a_cool_mode() -> None:
 
 
 COOLING_SETPOINT = "ep9:sIT600TH:CoolingSetpoint_x100"
+COOLING_CONTROL = "ep9:sIT600TH:CoolingControl"
 HEAT_ONLY_FEATURES = (
     ClimateEntityFeature.TARGET_TEMPERATURE
     | ClimateEntityFeature.PRESET_MODE
@@ -406,13 +407,22 @@ async def test_heat_only_thermostat_keeps_exactly_its_features() -> None:
 
 @pytest.mark.parametrize("cooling", [True, 18.0, "1800", None])
 async def test_an_unreadable_cooling_setpoint_does_not_add_the_range(cooling: object) -> None:
-    entity = await _climate_with(**{COOLING_SETPOINT: cooling})
+    entity = await _climate_with(**{COOLING_CONTROL: 1, COOLING_SETPOINT: cooling})
 
     assert entity.supported_features == HEAT_ONLY_FEATURES
 
 
+@pytest.mark.parametrize("control", [{}, {COOLING_CONTROL: 0}, {COOLING_CONTROL: True}])
+async def test_a_cooling_setpoint_without_cooling_control_does_not_add_the_range(control: dict[str, object]) -> None:
+    """Heat-only SQ610s report a leftover cooling setpoint below their heating setpoint, such as 6 °C."""
+    entity = await _climate_with(**{COOLING_SETPOINT: 600, **control})
+
+    assert entity.supported_features == HEAT_ONLY_FEATURES
+    assert entity.target_temperature_high is None
+
+
 async def test_a_reported_cooling_setpoint_adds_the_target_range() -> None:
-    entity = await _climate_with(**{COOLING_SETPOINT: 2600})
+    entity = await _climate_with(**{COOLING_CONTROL: 1, COOLING_SETPOINT: 2600})
 
     assert entity.supported_features == HEAT_ONLY_FEATURES | ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
     assert entity.target_temperature_low == 21.0
@@ -422,7 +432,7 @@ async def test_a_reported_cooling_setpoint_adds_the_target_range() -> None:
 
 
 async def test_range_keeps_the_reported_heat_limits() -> None:
-    entity = await _climate_with(**{COOLING_SETPOINT: 2600, MIN_HEAT: 700, MAX_HEAT: 3200})
+    entity = await _climate_with(**{COOLING_CONTROL: 1, COOLING_SETPOINT: 2600, MIN_HEAT: 700, MAX_HEAT: 3200})
 
     assert (entity.min_temp, entity.max_temp) == (7.0, 32.0)
 
@@ -431,6 +441,7 @@ async def test_set_temperature_range_publishes_both_setpoints_and_a_manual_hold_
     api = FakeApi()
     shadow = fixtures.thermostat_shadow(hold_type=0)
     shadow["state"]["reported"]["11"]["properties"][COOLING_SETPOINT] = 2600
+    shadow["state"]["reported"]["11"]["properties"][COOLING_CONTROL] = 1
     api.shadows[fixtures.THERMOSTAT_CODE] = shadow
     coordinator, connection, _ = await create_coordinator(api)
     entity = _entity(coordinator)
@@ -449,6 +460,7 @@ async def test_range_slider_drags_collapse_to_one_write(monkeypatch: pytest.Monk
     api = FakeApi()
     shadow = fixtures.thermostat_shadow(hold_type=0)
     shadow["state"]["reported"]["11"]["properties"][COOLING_SETPOINT] = 2600
+    shadow["state"]["reported"]["11"]["properties"][COOLING_CONTROL] = 1
     api.shadows[fixtures.THERMOSTAT_CODE] = shadow
     coordinator, connection, _ = await create_coordinator(api)
     entity = _entity(coordinator)

@@ -222,12 +222,15 @@ class CoolingReport:
     """Reported cooling setpoint. This is not a system mode.
 
     exposed is true when the control cell is the integer 1 or the setpoint key
-    exists. sample is None when that key is absent or not an int. The integer
-    0 is 0°C. A bool control value is not enabled.
+    exists. enabled is true only for that control value: heat-only thermostats
+    report a setpoint too, often below their heating setpoint. sample is None
+    when that key is absent or not an int. The integer 0 is 0°C. A bool
+    control value is not enabled.
     """
 
     exposed: bool
     sample: CentiCelsius | None
+    enabled: bool = False
 
     def __post_init__(self) -> None:
         if self.sample is not None and type(self.sample) is not CentiCelsius:
@@ -717,6 +720,7 @@ def _cooling_from_cells(
     return CoolingReport(
         exposed=enabled or setpoint_present,
         sample=decode_x100_cell(setpoint_x100, present=setpoint_present),
+        enabled=enabled,
     )
 
 

@@ -84,9 +84,8 @@ class SalusCloudClimate(SalusEntity, ClimateEntity):
 
     @property
     def supported_features(self) -> ClimateEntityFeature:
-        """Add the target range when the thermostat reports a cooling setpoint."""
-        observation = observe(self.shadow_properties)
-        if observation is not None and observation.cooling.sample is not None:
+        """Add the target range when cooling control is on and the thermostat reports a cooling setpoint."""
+        if self._cooling_range() is not None:
             return _HEAT_FEATURES | ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
         return _HEAT_FEATURES
 
@@ -132,10 +131,15 @@ class SalusCloudClimate(SalusEntity, ClimateEntity):
 
     @property
     def target_temperature_high(self) -> float | None:
-        """Return the cooling setpoint."""
-        observation = observe(self.shadow_properties)
-        sample = None if observation is None else observation.cooling.sample
+        """Return the cooling setpoint while the range is offered."""
+        sample = self._cooling_range()
         return None if sample is None else sample.celsius()
+
+    def _cooling_range(self) -> CentiCelsius | None:
+        observation = observe(self.shadow_properties)
+        if observation is None or not observation.cooling.enabled:
+            return None
+        return observation.cooling.sample
 
     @property
     def hvac_mode(self) -> HVACMode | None:
